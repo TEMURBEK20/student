@@ -25,6 +25,12 @@ export const COPY: Record<
       ctaHint: string;
       unverifiedTitle: string;
       unverifiedDesc: string;
+      localModeBtn: string;
+      domainErrorTitle: string;
+      domainErrorDesc: string;
+      copyDomain: string;
+      copied: string;
+      openFirebaseConsole: string;
     };
     sidebar: {
       groupsHeading: string;
@@ -33,6 +39,9 @@ export const COPY: Record<
       createSample: string;
       creatingSample: string;
       teacherLabel: string;
+      localModeLabel: string;
+      localModeSub: string;
+      exitLocalMode: string;
       studentsUnit: string;
     };
     toolbar: {
@@ -184,6 +193,13 @@ export const COPY: Record<
       ctaHint: 'Ma’lumotlaringiz bulutda xavfsiz saqlanadi va istalgan qurilmadan ochiladi.',
       unverifiedTitle: 'Email tasdiqlanmagan',
       unverifiedDesc: 'Davomat ma’lumotlarini saqlash uchun tasdiqlangan Google hisobidan foydalaning.',
+      localModeBtn: 'Lokal rejimda ochish (Google‘siz)',
+      domainErrorTitle: 'Domen ruxsat etilmagan (auth/unauthorized-domain)',
+      domainErrorDesc:
+        'Google bilan kirish uchun ushbu domenni Firebase Console → Authentication → Settings → Authorized domains ro‘yxatiga qo‘shing, yoki hoziroq lokal rejimda davom eting:',
+      copyDomain: 'Domenni nusxalash',
+      copied: 'Nusxalandi',
+      openFirebaseConsole: 'Firebase Console’ni ochish',
     },
     sidebar: {
       groupsHeading: 'Guruhlar',
@@ -192,6 +208,9 @@ export const COPY: Record<
       createSample: 'Namuna guruh yaratish',
       creatingSample: 'Yaratilmoqda...',
       teacherLabel: 'O‘qituvchi',
+      localModeLabel: 'Lokal rejim',
+      localModeSub: 'Brauzer xotirasida saqlanadi',
+      exitLocalMode: 'Kirish oynasiga qaytish',
       studentsUnit: 'talaba',
     },
     toolbar: {
@@ -342,6 +361,13 @@ export const COPY: Record<
       ctaHint: 'Your groups, lessons, and attendance records sync securely across sessions.',
       unverifiedTitle: 'Email not verified',
       unverifiedDesc: 'Please sign in with a verified Google account to save attendance records.',
+      localModeBtn: 'Continue in Local Mode (No Sign-In)',
+      domainErrorTitle: 'Domain not authorized (auth/unauthorized-domain)',
+      domainErrorDesc:
+        'To enable Google Sign-In on this deployment, add this hostname in Firebase Console → Authentication → Settings → Authorized domains, or continue immediately in Local Mode:',
+      copyDomain: 'Copy domain',
+      copied: 'Copied',
+      openFirebaseConsole: 'Open Firebase Console',
     },
     sidebar: {
       groupsHeading: 'Groups',
@@ -350,6 +376,9 @@ export const COPY: Record<
       createSample: 'Create sample group',
       creatingSample: 'Creating...',
       teacherLabel: 'Teacher',
+      localModeLabel: 'Local Mode',
+      localModeSub: 'Saved in browser storage',
+      exitLocalMode: 'Back to Sign-In',
       studentsUnit: 'students',
     },
     toolbar: {

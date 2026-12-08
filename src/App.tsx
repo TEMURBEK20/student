@@ -44,6 +44,23 @@ import {
   updateStudent,
 } from './services/attendanceService';
 import {
+  loadLocalStore,
+  localAddLesson,
+  localAddStudent,
+  localBulkAddStudents,
+  localCreateGroup,
+  localDeleteGroupCascade,
+  localDeleteLessonCascade,
+  localDeleteStudentCascade,
+  localMarkAllForLesson,
+  localSeedSampleGroup,
+  localSetAttendanceMark,
+  localUpdateGroup,
+  localUpdateLesson,
+  localUpdateStudent,
+  LocalStoreData,
+} from './services/localAttendanceStorage';
+import {
   AttendanceMarkDoc,
   AttendanceStatus,
   GroupDoc,
@@ -65,11 +82,16 @@ export default function App() {
     localStorage.setItem('darsdaftar_lang', next);
   };
 
-  // Auth State
+  // Auth & Workspace Mode State
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [isUnauthorizedDomain, setIsUnauthorizedDomain] = useState(false);
+  const [localMode, setLocalMode] = useState<boolean>(
+    () => localStorage.getItem('darsdaftar_local_mode') === '1'
+  );
+  const [localStore, setLocalStore] = useState<LocalStoreData>(() => loadLocalStore());
 
   // Data State
   const [groups, setGroups] = useState<GroupDoc[]>([]);
@@ -96,12 +118,27 @@ export default function App() {
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setAuthReady(true);
+      if (nextUser) {
+        setLocalMode(false);
+        localStorage.removeItem('darsdaftar_local_mode');
+      }
     });
     return unsubscribe;
   }, []);
 
-  // 2. Subscribe to Teacher's Groups
+  // 2. Load Groups (Cloud Firestore or Local Browser Storage)
   useEffect(() => {
+    if (localMode && !user) {
+      const sorted = [...localStore.groups].sort((a, b) => a.name.localeCompare(b.name));
+      setGroups(sorted);
+      setGroupsLoading(false);
+      setActiveGroupId((prev) => {
+        if (prev && sorted.some((g) => g.id === prev)) return prev;
+        return sorted[0]?.id ?? null;
+      });
+      return;
+    }
+
     if (!authReady || !user) {
       setGroups([]);
       setGroupsLoading(false);
@@ -134,10 +171,33 @@ export default function App() {
     );
 
     return unsubscribe;
-  }, [authReady, user]);
+  }, [authReady, user, localMode, localStore]);
 
-  // 3. Subscribe to Active Group's Students, Lessons, and Marks
+  // 3. Load Active Group's Students, Lessons, and Marks
   useEffect(() => {
+    if (localMode && !user) {
+      if (!activeGroupId) {
+        setStudents([]);
+        setLessons([]);
+        setMarks([]);
+        setGroupDataLoading(false);
+        return;
+      }
+      const nextStudents = [...(localStore.studentsByGroup[activeGroupId] ?? [])].sort((a, b) =>
+        a.fullName.localeCompare(b.fullName)
+      );
+      const nextLessons = [...(localStore.lessonsByGroup[activeGroupId] ?? [])].sort((a, b) => {
+        const dateCmp = a.lessonDate.localeCompare(b.lessonDate);
+        return dateCmp !== 0 ? dateCmp : a.title.localeCompare(b.title);
+      });
+      const nextMarks = [...(localStore.marksByGroup[activeGroupId] ?? [])];
+      setStudents(nextStudents);
+      setLessons(nextLessons);
+      setMarks(nextMarks);
+      setGroupDataLoading(false);
+      return;
+    }
+
     if (!authReady || !user || !activeGroupId) {
       setStudents([]);
       setLessons([]);
@@ -232,7 +292,7 @@ export default function App() {
       unsubLessons();
       unsubMarks();
     };
-  }, [authReady, user, activeGroupId]);
+  }, [authReady, user, activeGroupId, localMode, localStore]);
 
   const activeGroup = useMemo(
     () => groups.find((g) => g.id === activeGroupId) ?? null,
@@ -265,11 +325,19 @@ export default function App() {
   const handleSignIn = async () => {
     setSigningIn(true);
     setAuthError(null);
+    setIsUnauthorizedDomain(false);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (error) {
+      const code =
+        typeof error === 'object' && error !== null && 'code' in error
+          ? String((error as { code?: unknown }).code)
+          : '';
       const msg = error instanceof Error ? error.message : String(error);
-      if (!msg.includes('popup-closed-by-user')) {
+      if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+        setIsUnauthorizedDomain(true);
+        setAuthError(msg);
+      } else if (!msg.includes('popup-closed-by-user')) {
         setAuthError(msg);
       }
     } finally {
@@ -277,7 +345,22 @@ export default function App() {
     }
   };
 
+  const handleEnterLocalMode = () => {
+    setLocalStore(loadLocalStore());
+    setLocalMode(true);
+    localStorage.setItem('darsdaftar_local_mode', '1');
+    setAuthError(null);
+    setIsUnauthorizedDomain(false);
+  };
+
   const handleSignOut = async () => {
+    if (localMode && !user) {
+      setLocalMode(false);
+      localStorage.removeItem('darsdaftar_local_mode');
+      setActiveGroupId(null);
+      setActiveRollCallLessonId(null);
+      return;
+    }
     await signOut(auth);
     setActiveGroupId(null);
     setActiveRollCallLessonId(null);
@@ -287,8 +370,14 @@ export default function App() {
     if (seedingSample) return;
     setSeedingSample(true);
     try {
-      const newGroupId = await seedSampleGroup();
-      setActiveGroupId(newGroupId);
+      if (localMode && !user) {
+        const { store, groupId } = localSeedSampleGroup();
+        setLocalStore(store);
+        setActiveGroupId(groupId);
+      } else {
+        const newGroupId = await seedSampleGroup();
+        setActiveGroupId(newGroupId);
+      }
       setActiveTab('ledger');
       setActiveRollCallLessonId(null);
     } finally {
@@ -297,6 +386,19 @@ export default function App() {
   };
 
   const handleSaveGroup = async (values: { name: string; subject: string; academicTerm: string }) => {
+    if (localMode && !user) {
+      if (editingGroup) {
+        setLocalStore(localUpdateGroup(editingGroup.id, values));
+      } else {
+        const { store, groupId } = localCreateGroup(values);
+        setLocalStore(store);
+        setActiveGroupId(groupId);
+        setActiveTab('students');
+        setActiveRollCallLessonId(null);
+      }
+      return;
+    }
+
     if (editingGroup) {
       await updateGroup(editingGroup.id, values);
     } else {
@@ -311,6 +413,11 @@ export default function App() {
     if (!activeGroup) return;
     const idToDelete = activeGroup.id;
     setConfirmDeleteGroup(false);
+    if (localMode && !user) {
+      setLocalStore(localDeleteGroupCascade(idToDelete));
+      setActiveRollCallLessonId(null);
+      return;
+    }
     await deleteGroupCascade(idToDelete);
     setActiveRollCallLessonId(null);
   };
@@ -324,21 +431,23 @@ export default function App() {
     );
   }
 
-  // --- Signed Out View ---
-  if (!user) {
+  // --- Signed Out View (unless Local Mode is active) ---
+  if (!user && !localMode) {
     return (
       <LandingAuthView
         lang={lang}
         onChangeLang={handleChangeLang}
         onSignIn={() => void handleSignIn()}
+        onEnterLocalMode={handleEnterLocalMode}
         signingIn={signingIn}
         authError={authError}
+        isUnauthorizedDomain={isUnauthorizedDomain}
       />
     );
   }
 
   // --- Unverified Email Gate ---
-  if (!user.emailVerified) {
+  if (user && !user.emailVerified) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
         <div className="max-w-md w-full bg-white border border-slate-200 rounded-xl p-6 text-center">
@@ -509,18 +618,22 @@ export default function App() {
 
           {/* Sidebar Footer: Teacher Profile & Sign Out */}
           <div className="p-4 border-t border-slate-200 bg-slate-50/70">
-            <div className="text-xs text-slate-500 mb-0.5">{t.sidebar.teacherLabel}</div>
-            <div className="text-sm font-semibold text-slate-900 truncate">
-              {user.displayName || user.email}
+            <div className="text-xs text-slate-500 mb-0.5">
+              {user ? t.sidebar.teacherLabel : t.sidebar.localModeLabel}
             </div>
-            <div className="text-xs text-slate-500 truncate mb-3">{user.email}</div>
+            <div className="text-sm font-semibold text-slate-900 truncate">
+              {user ? user.displayName || user.email : t.sidebar.teacherLabel}
+            </div>
+            <div className="text-xs text-slate-500 truncate mb-3">
+              {user ? user.email : t.sidebar.localModeSub}
+            </div>
             <button
               type="button"
               onClick={() => void handleSignOut()}
               className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors cursor-pointer"
             >
               <LogOut className="w-3.5 h-3.5" />
-              {t.auth.signOut}
+              {user ? t.auth.signOut : t.sidebar.exitLocalMode}
             </button>
           </div>
         </aside>
@@ -741,6 +854,17 @@ export default function App() {
                   activeLessonId={activeRollCallLessonId}
                   onSelectLessonForRollCall={setActiveRollCallLessonId}
                   onToggleCell={async (lessonId, studentId, nextStatus, existsAlready) => {
+                    if (localMode && !user) {
+                      setLocalStore(
+                        localSetAttendanceMark({
+                          groupId: activeGroup.id,
+                          lessonId,
+                          studentId,
+                          status: nextStatus,
+                        })
+                      );
+                      return;
+                    }
                     await setAttendanceMark({
                       groupId: activeGroup.id,
                       lessonId,
@@ -750,6 +874,17 @@ export default function App() {
                     });
                   }}
                   onMarkAllLesson={async (lessonId, status: AttendanceStatus) => {
+                    if (localMode && !user) {
+                      setLocalStore(
+                        localMarkAllForLesson({
+                          groupId: activeGroup.id,
+                          lessonId,
+                          studentIds: students.map((s) => s.id),
+                          status,
+                        })
+                      );
+                      return;
+                    }
                     const existingIds = new Set(
                       marks.filter((m) => m.lessonId === lessonId).map((m) => m.id)
                     );
@@ -769,15 +904,31 @@ export default function App() {
                   lang={lang}
                   stats={filteredStats}
                   onAddStudent={async (input) => {
+                    if (localMode && !user) {
+                      setLocalStore(localAddStudent(activeGroup.id, input));
+                      return;
+                    }
                     await addStudent(activeGroup.id, input);
                   }}
                   onBulkAddStudents={async (names) => {
+                    if (localMode && !user) {
+                      setLocalStore(localBulkAddStudents(activeGroup.id, names));
+                      return;
+                    }
                     await bulkAddStudents(activeGroup.id, names);
                   }}
                   onUpdateStudent={async (studentId, input) => {
+                    if (localMode && !user) {
+                      setLocalStore(localUpdateStudent(activeGroup.id, studentId, input));
+                      return;
+                    }
                     await updateStudent(activeGroup.id, studentId, input);
                   }}
                   onDeleteStudent={async (studentId) => {
+                    if (localMode && !user) {
+                      setLocalStore(localDeleteStudentCascade(activeGroup.id, studentId));
+                      return;
+                    }
                     await deleteStudentCascade(activeGroup.id, studentId);
                   }}
                 />
@@ -788,14 +939,26 @@ export default function App() {
                   students={students}
                   marksMap={marksMap}
                   onAddLesson={async (input) => {
+                    if (localMode && !user) {
+                      setLocalStore(localAddLesson(activeGroup.id, input));
+                      return;
+                    }
                     await addLesson(activeGroup.id, input);
                   }}
                   onUpdateLesson={async (lessonId, input) => {
+                    if (localMode && !user) {
+                      setLocalStore(localUpdateLesson(activeGroup.id, lessonId, input));
+                      return;
+                    }
                     await updateLesson(activeGroup.id, lessonId, input);
                   }}
                   onDeleteLesson={async (lessonId) => {
                     if (activeRollCallLessonId === lessonId) {
                       setActiveRollCallLessonId(null);
+                    }
+                    if (localMode && !user) {
+                      setLocalStore(localDeleteLessonCascade(activeGroup.id, lessonId));
+                      return;
                     }
                     await deleteLessonCascade(activeGroup.id, lessonId);
                   }}

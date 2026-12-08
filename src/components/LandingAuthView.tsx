@@ -1,4 +1,6 @@
-import { Check, CheckCircle2, FileSpreadsheet, Users, X } from 'lucide-react';
+import { useState } from 'react';
+import { Check, CheckCircle2, Copy, ExternalLink, FileSpreadsheet, Users, X } from 'lucide-react';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { COPY } from '../lib/i18n';
 import { Language } from '../types';
 
@@ -6,8 +8,10 @@ interface LandingAuthViewProps {
   lang: Language;
   onChangeLang: (lang: Language) => void;
   onSignIn: () => void;
+  onEnterLocalMode: () => void;
   signingIn: boolean;
   authError: string | null;
+  isUnauthorizedDomain: boolean;
 }
 
 const PREVIEW_ROWS = [
@@ -21,10 +25,27 @@ export function LandingAuthView({
   lang,
   onChangeLang,
   onSignIn,
+  onEnterLocalMode,
   signingIn,
   authError,
+  isUnauthorizedDomain,
 }: LandingAuthViewProps) {
   const t = COPY[lang];
+  const [copiedDomain, setCopiedDomain] = useState(false);
+
+  const currentHostname =
+    typeof window !== 'undefined' ? window.location.hostname : 'student-orpin-nine.vercel.app';
+  const firebaseAuthSettingsUrl = `https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`;
+
+  const handleCopyHostname = async () => {
+    try {
+      await navigator.clipboard.writeText(currentHostname);
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 2000);
+    } catch {
+      // clipboard unavailable
+    }
+  };
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col">
@@ -110,23 +131,70 @@ export function LandingAuthView({
                 {t.auth.heroSubtitle}
               </p>
 
-              <div className="flex flex-wrap items-center gap-4 mb-4">
+              <div className="flex flex-wrap items-center gap-3 mb-4">
                 <button
                   type="button"
                   onClick={onSignIn}
                   disabled={signingIn}
-                  className="px-6 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                  className="px-5 py-3 text-sm font-semibold text-white bg-blue-700 hover:bg-blue-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
                 >
                   {signingIn ? t.auth.signingIn : t.auth.signIn}
+                </button>
+                <button
+                  type="button"
+                  onClick={onEnterLocalMode}
+                  className="px-5 py-3 text-sm font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  {t.auth.localModeBtn}
                 </button>
               </div>
               <p className="text-xs text-slate-500">{t.auth.ctaHint}</p>
 
-              {authError && (
+              {isUnauthorizedDomain ? (
+                <div className="mt-5 p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-3">
+                  <div className="text-sm font-semibold text-amber-950">
+                    {t.auth.domainErrorTitle}
+                  </div>
+                  <p className="text-xs text-amber-900 leading-relaxed">
+                    {t.auth.domainErrorDesc}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <code className="px-2.5 py-1.5 text-xs font-mono bg-white border border-amber-300 rounded-md text-slate-900">
+                      {currentHostname}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyHostname()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-950 bg-white border border-amber-300 hover:bg-amber-100 rounded-md transition-colors cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {copiedDomain ? t.auth.copied : t.auth.copyDomain}
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <a
+                      href={firebaseAuthSettingsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 hover:text-blue-900 underline underline-offset-2"
+                    >
+                      {t.auth.openFirebaseConsole}
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={onEnterLocalMode}
+                      className="px-3.5 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-md transition-colors cursor-pointer"
+                    >
+                      {t.auth.localModeBtn}
+                    </button>
+                  </div>
+                </div>
+              ) : authError ? (
                 <div className="mt-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
                   {authError}
                 </div>
-              )}
+              ) : null}
             </div>
           </div>
 
