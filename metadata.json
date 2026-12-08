@@ -1,0 +1,6 @@
+{
+  "name": "DarsDaftar",
+  "description": "O'qituvchilar uchun guruh talabalari, darslar va davomat foizini hisoblash jurnali / Student attendance ledger for groups, lessons, and attendance percentages.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
